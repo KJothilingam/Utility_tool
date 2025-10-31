@@ -291,9 +291,14 @@
               <div class="stat-label">Generation Time</div>
             </div>
           </div>
-          <button class="btn btn-primary btn-lg" (click)="downloadAllCombinations()">
-            📥 Download All ({{ generationResult.totalCombinations }} files)
-          </button>
+          <div class="download-buttons">
+            <button class="btn btn-primary btn-lg" (click)="downloadAllCombinations()">
+              📥 Download All ({{ generationResult.totalCombinations }} files)
+            </button>
+            <button class="btn btn-success btn-lg" (click)="downloadAllReport()">
+              📊 Download All Report
+            </button>
+          </div>
         </div>
 
         <!-- XML Preview -->

@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TagService } from './services/tag.service';
 import { XmlTag, TagStatistics, TagType, XmlGenerationResult, XmlCombination } from './models/tag.model';
+import * as ExcelJS from 'exceljs';
 
 @Component({
   selector: 'app-root',
@@ -433,6 +434,444 @@ export class AppComponent implements OnInit {
         this.downloadCombination(combination);
       }, index * 100); // Stagger downloads
     });
+  }
+
+  async downloadAllReport(): Promise<void> {
+    if (!this.generationResult || !this.generationResult.combinations || !this.tags) {
+      this.showMessage('No data available to generate report.', 'error');
+      return;
+    }
+
+    try {
+      const workbook = new ExcelJS.Workbook();
+      
+      // Create Summary Sheet
+      await this.createSummarySheet(workbook);
+      
+      // Create Detail Sheets for each combination
+      for (const combination of this.generationResult.combinations) {
+        await this.createDetailSheet(workbook, combination);
+      }
+
+      // Generate and download Excel file
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { 
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' 
+      });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `XML_Generator_Report_${new Date().toISOString().split('T')[0]}.xlsx`;
+      link.click();
+      window.URL.revokeObjectURL(url);
+      
+      this.showMessage('Excel report generated and downloaded successfully!', 'success');
+    } catch (error) {
+      console.error('Error generating Excel report:', error);
+      this.showMessage('Error generating Excel report. Please try again.', 'error');
+    }
+  }
+
+  private async createSummarySheet(workbook: ExcelJS.Workbook): Promise<void> {
+    const worksheet = workbook.addWorksheet('Summary');
+    
+    // Get selected optional tags
+    const selectedOptionalTags = this.getSelectedOptionalTags();
+    const selectedTagNames = selectedOptionalTags.map(tag => tag.xmlTag);
+    const selectedTagIndices = selectedOptionalTags.map(tag => tag.index);
+    const possibleCombinations = Math.pow(2, selectedOptionalTags.length);
+
+    // Header Row 1: Column Headers
+    const headerRow = worksheet.addRow(['Combination logic', 'Selected tags', 'Posible combination']);
+    headerRow.font = { bold: true, size: 12 };
+    headerRow.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFE0E0E0' }
+    };
+    headerRow.alignment = { horizontal: 'center', vertical: 'middle' };
+    
+    // Set column widths
+    worksheet.getColumn(1).width = 20;
+    worksheet.getColumn(2).width = 25;
+    worksheet.getColumn(3).width = 20;
+
+    // Data rows for selected tags
+    selectedTagIndices.forEach((index, idx) => {
+      const row = worksheet.addRow([index, selectedTagNames[idx], '']);
+      // Style the selected tags text in blue
+      row.getCell(2).font = { color: { argb: 'FF0000FF' }, name: 'Calibri' };
+    });
+
+    // Possible combination count row
+    const combinationRow = worksheet.addRow(['', '', `2^${selectedOptionalTags.length}= ${possibleCombinations}`]);
+    combinationRow.getCell(3).font = { bold: true };
+
+    // Empty row
+    worksheet.addRow([]);
+
+    // Generated Combinations Header
+    const combinationsHeader = worksheet.addRow([`Generated Combinations (${possibleCombinations})`]);
+    combinationsHeader.getCell(1).font = { bold: true, size: 14, color: { argb: 'FF0000FF' } };
+    combinationsHeader.getCell(1).fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFE6F3FF' }
+    };
+    worksheet.mergeCells(`A${combinationsHeader.number}:C${combinationsHeader.number}`);
+
+    // List of combinations
+    this.generationResult!.combinations.forEach((combination, index) => {
+      const row = worksheet.addRow([`${index + 1}:`, combination.description, '']);
+      row.getCell(2).font = { bold: false };
+    });
+
+    // Add borders to header
+    headerRow.eachCell((cell) => {
+      cell.border = {
+        top: { style: 'thin' },
+        left: { style: 'thin' },
+        bottom: { style: 'thin' },
+        right: { style: 'thin' }
+      };
+    });
+  }
+
+  private async createDetailSheet(workbook: ExcelJS.Workbook, combination: XmlCombination): Promise<void> {
+    // Create sheet name (max 31 characters)
+    const sheetName = `Combination_${combination.combinationNumber}`.substring(0, 31);
+    const worksheet = workbook.addWorksheet(sheetName);
+
+    // Header: Combination #X With: ... (Yellow background)
+    let headerText = `Combination #${combination.combinationNumber}`;
+    if (combination.description && combination.description.startsWith('With: ')) {
+      // Append the "With: ..." part from description
+      headerText += ` ${combination.description}`;
+    } else if (combination.includedOptionalTags && combination.includedOptionalTags.length > 0) {
+      // Fallback: construct from includedOptionalTags if description doesn't have "With:"
+      headerText += ` With: ${combination.includedOptionalTags.join(', ')}`;
+    }
+    const headerRow = worksheet.addRow([headerText]);
+    headerRow.font = { bold: true, size: 14 };
+    headerRow.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFFFFF00' } // Yellow
+    };
+    headerRow.alignment = { horizontal: 'center', vertical: 'middle' };
+    worksheet.mergeCells(`A${headerRow.number}:E${headerRow.number}`);
+    
+    // Empty row
+    worksheet.addRow([]);
+
+    // Column headers
+    const columnHeaders = ['Message number', 'manadatory filed s', 'Optionl filed', 'confinal fileds', 'xml message'];
+    const headerRow2 = worksheet.addRow(columnHeaders);
+    headerRow2.font = { bold: true, size: 11 };
+    headerRow2.alignment = { horizontal: 'center', vertical: 'middle' };
+
+    // Color code headers
+    const headerColors = [
+      { argb: 'FFFFFFFF' }, // White - Message number
+      { argb: 'FF90EE90' }, // Light Green - Mandatory fields
+      { argb: 'FFADD8E6' }, // Light Blue - Optional fields
+      { argb: 'FFFFE4B5' }, // Light Orange/Peach - Conditional fields
+      { argb: 'FFFFFFE0' }  // Light Yellow - XML message
+    ];
+
+    headerRow2.eachCell((cell, colNumber) => {
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: headerColors[colNumber - 1]
+      };
+      cell.border = {
+        top: { style: 'thin' },
+        left: { style: 'thin' },
+        bottom: { style: 'thin' },
+        right: { style: 'thin' }
+      };
+    });
+
+    // Set column widths
+    worksheet.getColumn(1).width = 18;
+    worksheet.getColumn(2).width = 25;
+    worksheet.getColumn(3).width = 25;
+    worksheet.getColumn(4).width = 25;
+    worksheet.getColumn(5).width = 80;
+
+    // Get tags used in this combination
+    const usedTags = this.getTagsForCombination(combination);
+    
+    // Categorize tags
+    const mandatoryFields = usedTags.filter(t => t.type === TagType.MANDATORY).map(t => t.xmlTag);
+    const optionalFields = usedTags.filter(t => t.type === TagType.OPTIONAL).map(t => t.xmlTag);
+    const conditionalFields = usedTags.filter(t => t.type === TagType.CONDITIONAL).map(t => t.xmlTag);
+
+    // Create message row (typically one message per combination)
+    const messageRow = worksheet.addRow([
+      'Message 1',
+      mandatoryFields.join(', '),
+      optionalFields.join(', '),
+      conditionalFields.join(', '),
+      combination.xmlContent
+    ]);
+
+    // Highlight difference fields (included optional tags) in red in the optional fields cell
+    this.highlightDifferenceFieldsInCell(messageRow.getCell(3), optionalFields, combination.includedOptionalTags);
+
+    // Style the XML message cell
+    messageRow.getCell(5).alignment = { 
+      vertical: 'top', 
+      wrapText: true 
+    };
+    messageRow.getCell(5).border = {
+      top: { style: 'medium', color: { argb: 'FF006400' } }, // Dark green
+      left: { style: 'medium', color: { argb: 'FF006400' } },
+      bottom: { style: 'medium', color: { argb: 'FF006400' } },
+      right: { style: 'medium', color: { argb: 'FF006400' } }
+    };
+    messageRow.getCell(5).fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFF0F8F0' } // Very light green
+    };
+
+    // Add borders to all cells
+    messageRow.eachCell((cell, colNumber) => {
+      if (colNumber !== 5) {
+        cell.border = {
+          top: { style: 'thin' },
+          left: { style: 'thin' },
+          bottom: { style: 'thin' },
+          right: { style: 'thin' }
+        };
+      }
+    });
+
+    // Highlight differences in XML (tags that are unique to this combination)
+    this.highlightXmlDifferences(worksheet, combination, messageRow.number);
+  }
+
+  private getTagsForCombination(combination: XmlCombination): XmlTag[] {
+    const usedTags: XmlTag[] = [];
+    
+    // Get all selected indices (includes mandatory and optional)
+    const allSelectedIndices = this.getSelectedIndices(this.tags);
+    
+    // Get tags that are included in this combination
+    const includedOptionalTagNames = new Set(combination.includedOptionalTags);
+    
+    // Recursively collect tags that should be included in this combination
+    const collectTags = (tags: XmlTag[], parentIncluded: boolean = false, isOptionalParent: boolean = false): void => {
+      tags.forEach(tag => {
+        let tagIncluded = false;
+        let isOptional = false;
+        
+        if (tag.type === TagType.MANDATORY) {
+          // Top-level mandatory tags (level 0) are always included
+          if (tag.level === 0) {
+            tagIncluded = true;
+          }
+          // Mandatory children of included optional parents are included
+          else if (isOptionalParent && allSelectedIndices.includes(tag.index)) {
+            tagIncluded = true;
+          }
+          // Other mandatory tags that are selected (not under optional)
+          else if (allSelectedIndices.includes(tag.index) && tag.level === 0) {
+            tagIncluded = true;
+          }
+        } else if (tag.type === TagType.OPTIONAL) {
+          // Include if this optional tag is in the combination
+          if (includedOptionalTagNames.has(tag.xmlTag)) {
+            tagIncluded = true;
+            isOptional = true;
+          }
+        }
+        // Conditional tags are never included (not supported)
+        
+        if (tagIncluded) {
+          usedTags.push(tag);
+        }
+        
+        // Recursively process children with updated parent status
+        if (tag.children && tag.children.length > 0) {
+          collectTags(tag.children, tagIncluded, isOptional);
+        }
+      });
+    };
+    
+    collectTags(this.tags);
+    return usedTags;
+  }
+
+  private highlightXmlDifferences(worksheet: ExcelJS.Worksheet, combination: XmlCombination, rowNumber: number): void {
+    // Find the XML cell
+    const xmlCell = worksheet.getCell(rowNumber, 5);
+    
+    // Get the unique tags for this combination (these are the difference fields)
+    const uniqueTags = combination.includedOptionalTags;
+    
+    if (uniqueTags.length === 0) {
+      return; // No differences to highlight
+    }
+
+    const xmlContent = combination.xmlContent;
+    
+    // Create rich text array to format text with colors
+    const richText: any[] = [];
+    let currentIndex = 0;
+    
+    // Create a set for faster lookups
+    const uniqueTagSet = new Set(uniqueTags);
+    
+    // Find all tag occurrences that should be highlighted
+    // Pattern: <TagName> or </TagName> or <TagName />
+    const tagPattern = /<(\/?)(\w+)(?:\s[^>]*)?\/?>/g;
+    let match;
+    const highlightRanges: Array<{start: number, end: number}> = [];
+    
+    // First pass: identify ranges to highlight
+    while ((match = tagPattern.exec(xmlContent)) !== null) {
+      const tagName = match[2];
+      const startPos = match.index;
+      const endPos = tagPattern.lastIndex;
+      
+      // Check if this tag is in our unique tags list
+      if (uniqueTagSet.has(tagName)) {
+        highlightRanges.push({ start: startPos, end: endPos });
+        
+        // Also highlight the content between opening and closing tags
+        if (!match[1]) { // Opening tag (not closing)
+          // Find the corresponding closing tag
+          const closingTagPattern = new RegExp(`</${tagName}>`, 'g');
+          closingTagPattern.lastIndex = endPos;
+          const closingMatch = closingTagPattern.exec(xmlContent);
+          
+          if (closingMatch) {
+            // Highlight the content between tags
+            highlightRanges.push({ start: endPos, end: closingMatch.index });
+            highlightRanges.push({ start: closingMatch.index, end: closingMatch.index + closingMatch[0].length });
+          }
+        }
+      }
+    }
+    
+    // Merge overlapping ranges
+    highlightRanges.sort((a, b) => a.start - b.start);
+    const mergedRanges: Array<{start: number, end: number}> = [];
+    
+    if (highlightRanges.length > 0) {
+      let current = { ...highlightRanges[0] };
+      for (let i = 1; i < highlightRanges.length; i++) {
+        const next = highlightRanges[i];
+        if (next.start <= current.end) {
+          current.end = Math.max(current.end, next.end);
+        } else {
+          mergedRanges.push(current);
+          current = { ...next };
+        }
+      }
+      mergedRanges.push(current);
+    }
+    
+    // Second pass: build rich text array
+    if (mergedRanges.length > 0) {
+      for (const range of mergedRanges) {
+        // Add text before highlight (if any)
+        if (range.start > currentIndex) {
+          const textBefore = xmlContent.substring(currentIndex, range.start);
+          if (textBefore) {
+            richText.push({
+              text: textBefore,
+              font: { name: 'Courier New', size: 10 }
+            });
+          }
+        }
+        
+        // Add highlighted text (red)
+        const highlightText = xmlContent.substring(range.start, range.end);
+        if (highlightText) {
+          richText.push({
+            text: highlightText,
+            font: { name: 'Courier New', size: 10, color: { argb: 'FFFF0000' } } // Red color
+          });
+        }
+        
+        currentIndex = range.end;
+      }
+      
+      // Add remaining text (if any)
+      if (currentIndex < xmlContent.length) {
+        const remainingText = xmlContent.substring(currentIndex);
+        if (remainingText) {
+          richText.push({
+            text: remainingText,
+            font: { name: 'Courier New', size: 10 }
+          });
+        }
+      }
+    } else {
+      // No highlights found, create a single segment with default formatting
+      richText.push({
+        text: xmlContent,
+        font: { name: 'Courier New', size: 10 }
+      });
+    }
+    
+    // Apply rich text to cell if we have segments
+    if (richText.length > 0) {
+      xmlCell.value = { richText: richText };
+    }
+    
+    // Also add a note about the unique tags for reference
+    xmlCell.note = `Unique tags in this combination (highlighted in red): ${uniqueTags.join(', ')}`;
+  }
+
+  private highlightDifferenceFieldsInCell(cell: ExcelJS.Cell, allOptionalFields: string[], differenceFields: string[]): void {
+    if (differenceFields.length === 0 || allOptionalFields.length === 0) {
+      return; // No differences to highlight
+    }
+
+    const differenceSet = new Set(differenceFields);
+    const richText: any[] = [];
+
+    // Build rich text by processing each field
+    for (let i = 0; i < allOptionalFields.length; i++) {
+      const field = allOptionalFields[i];
+      const isDifference = differenceSet.has(field);
+      const isLast = i === allOptionalFields.length - 1;
+      
+      // Add the field name
+      if (isDifference) {
+        // Highlight in red and bold
+        richText.push({
+          text: field,
+          font: { name: 'Calibri', size: 11, color: { argb: 'FFFF0000' }, bold: true } // Red and bold
+        });
+      } else {
+        // Normal text
+        richText.push({
+          text: field,
+          font: { name: 'Calibri', size: 11 }
+        });
+      }
+
+      // Add comma and space separator (except for last field)
+      if (!isLast) {
+        richText.push({
+          text: ', ',
+          font: { name: 'Calibri', size: 11 }
+        });
+      }
+    }
+
+    // Apply rich text to cell
+    if (richText.length > 0) {
+      cell.value = { richText: richText };
+      // Add a note that shows on hover
+      cell.note = `Difference fields (highlighted in red): ${differenceFields.join(', ')}`;
+    }
   }
 
   resetWizard(): void {

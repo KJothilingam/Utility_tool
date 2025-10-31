@@ -1,7 +1,8 @@
 // Microsoft Blue (#0d6efd) Enterprise Wizard Theme
+@use "sass:color";
 $primary: #0d6efd;
-$primary-dark: darken($primary, 10%);
-$primary-light: lighten($primary, 10%);
+$primary-dark: color.adjust($primary, $lightness: -10%);
+$primary-light: color.adjust($primary, $lightness: 10%);
 $white: #FFFFFF;
 $text-dark: #212529;
 $text-medium: #495057;
@@ -312,12 +313,12 @@ body {
 
       &.optional {
         background: rgba(13, 110, 253, 0.05);
-        border-left: 3px solid lighten($primary, 20%);
+        border-left: 3px solid color.adjust($primary, $lightness: 20%);
       }
 
       &.conditional {
         background: rgba(13, 110, 253, 0.03);
-        border-left: 3px solid lighten($primary, 30%);
+        border-left: 3px solid color.adjust($primary, $lightness: 30%);
       }
 
       &.selected {
@@ -357,7 +358,7 @@ body {
         }
 
         &.optional {
-          background: lighten($primary, 10%);
+          background: color.adjust($primary, $lightness: 10%);
         }
 
         &.conditional {
@@ -660,7 +661,7 @@ body {
     color: $white;
 
     &:hover {
-      background: darken(#6c757d, 10%);
+      background: color.adjust(#6c757d, $lightness: -10%);
     }
   }
 
@@ -748,10 +749,10 @@ body {
 
   .warning-card {
     border-color: $warning;
-    background: lighten($warning, 45%);
+    background: color.adjust($warning, $lightness: 45%);
 
     h3 {
-      color: darken($warning, 20%);
+      color: color.adjust($warning, $lightness: -20%);
     }
   }
 
@@ -838,12 +839,12 @@ body {
 
       &.success {
         border-left: 5px solid $success;
-        background: lighten($success, 50%);
+        background: color.adjust($success, $lightness: 50%);
       }
 
       &.error {
         border-left: 5px solid $danger;
-        background: lighten($danger, 40%);
+        background: color.adjust($danger, $lightness: 40%);
       }
 
       .result-icon {
@@ -990,6 +991,16 @@ body {
           text-transform: uppercase;
           letter-spacing: 0.5px;
         }
+      }
+    }
+
+    .download-buttons {
+      display: flex;
+      gap: 1rem;
+      flex-wrap: wrap;
+
+      .btn-lg {
+        margin: 0;
       }
     }
   }
